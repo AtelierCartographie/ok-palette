@@ -1,6 +1,7 @@
 import type { CategoricalColorOptions, CSSColor, Range } from "./types";
 import { clampLightnessRange, gamutLightnessRange, gamutMaxChroma } from "./gamut";
-import { deltaEOK, oklabToOklch, oklchToOklab, type Oklab, type Oklch } from "./oklab";
+import { NearestIndex } from "./nearest";
+import { oklabToOklch, oklchToOklab, type Oklab, type Oklch } from "./oklab";
 import { readColor } from "./parse";
 import { lerp, vanDerCorput } from "./utils";
 
@@ -68,12 +69,14 @@ function hueFraction(i: number, isArc: boolean): number {
   return vanDerCorput(i - 1);
 }
 
+/** Lightness levels ordered by preference, for each step of `L_PREFERENCE` */
+const LEVEL_ORDERS = L_PREFERENCE.map((preferred) =>
+  [...LIGHTNESS_LEVELS].sort((a, b) => Math.abs(a - preferred) - Math.abs(b - preferred) || b - a)
+);
+
 /** Lightness levels ordered by preference for the i-th color */
-function lightnessCandidates(i: number): number[] {
-  const preferred = L_PREFERENCE[i % 3];
-  return [...LIGHTNESS_LEVELS].sort(
-    (a, b) => Math.abs(a - preferred) - Math.abs(b - preferred) || b - a
-  );
+function lightnessCandidates(i: number): readonly number[] {
+  return LEVEL_ORDERS[i % 3];
 }
 
 /**
@@ -174,6 +177,43 @@ const formatColor = (l: number, c: number, h: number, cDigits = 3): CSSColor =>
  * ```
  */
 export function categorical(count: number, options: CategoricalColorOptions = {}): CSSColor[] {
+  // Each color only depends on the previous ones: a palette generated earlier
+  // with the same options and at least as many colors starts with this one
+  const key = Number.isInteger(count) ? cacheKey(options) : null;
+  const cached = key === null ? undefined : cache.get(key);
+  if (cached && cached.length >= count) {
+    cache.delete(key!); // most recently used last
+    cache.set(key!, cached);
+    return cached.slice(0, count);
+  }
+
+  const colors = generateCategorical(count, options);
+  if (key !== null && count >= CACHE_MIN_COUNT) {
+    cache.delete(key);
+    cache.set(key, colors.slice());
+    if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
+  }
+  return colors;
+}
+
+/**
+ * Large palettes recently generated (by options), so that asking again for
+ * the same palette, or for its first colors, costs nothing: an app may ask
+ * for the same palette several times in a row (preview, legend, map).
+ * Small palettes take less than a millisecond and are not kept.
+ */
+const CACHE_MIN_COUNT = 256;
+const CACHE_SIZE = 4;
+const cache = new Map<string, CSSColor[]>();
+
+/** Every option the colors depend on */
+function cacheKey(o: CategoricalColorOptions): string {
+  const values = [o.hueRange, o.hueOffset, o.chromaRange, o.lightnessRange, o.gamut, o.baseColor];
+  return values.map((v) => (Array.isArray(v) ? v.join(",") : String(v))).join("|");
+}
+
+/** `categorical` without its cache (benchmarks) */
+export function generateCategorical(count: number, options: CategoricalColorOptions = {}): CSSColor[] {
   let {
     hueRange = [0, 360],
     hueOffset = 0,
@@ -182,7 +222,8 @@ export function categorical(count: number, options: CategoricalColorOptions = {}
   } = options;
   const { gamut = "srgb", baseColor } = options;
   const colors: CSSColor[] = [];
-  const placed: Oklab[] = [];
+  // Colors already placed, indexed for the nearest-color search
+  const placed = new NearestIndex(Math.max(0, Math.ceil(count) || 0));
 
   const lab = baseColor === undefined ? null : readColor(baseColor);
   const color = lab && oklabToOklch(lab);
@@ -220,7 +261,7 @@ export function categorical(count: number, options: CategoricalColorOptions = {}
     const hue = round(((rawHue % 360) + 360) % 360, 2);
 
     if (i === 0 && first) {
-      placed.push(oklchToOklab(...first));
+      placed.add(oklchToOklab(...first), first[2]);
       colors.push(formatColor(...first, 4));
       continue;
     }
@@ -244,14 +285,17 @@ export function categorical(count: number, options: CategoricalColorOptions = {}
       if (ref > 0 && c < MIN_CHROMA_SHARE * ref) continue;
 
       const lab = oklchToOklab(l, c, hue);
-      const nearest = placed.reduce((min, other) => Math.min(min, deltaEOK(lab, other)), 1);
-      const kept = target > 0 ? c / target : 1;
-      const score = nearest * kept ** CHROMA_WEIGHT;
+      const weight = (target > 0 ? c / target : 1) ** CHROMA_WEIGHT;
+      // ΔE OK to the nearest placed color (at most 1). Once it is small enough
+      // for the score not to beat the best one, its exact value is not needed.
+      const enough = best ? (best.score / weight) * (1 - 1e-12) : -1;
+      const nearest = placed.nearest(lab, hue, enough);
+      const score = nearest * weight;
 
       if (!best || score > best.score) best = { l, c, lab, score };
     }
 
-    placed.push(best!.lab);
+    placed.add(best!.lab, hue);
     colors.push(formatColor(best!.l, best!.c, hue));
   }
 

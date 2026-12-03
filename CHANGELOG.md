@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`categorical()` — grandes palettes** : le coût devient linéaire en nombre de couleurs (il était quadratique). Pour chaque niveau de luminosité candidat, la distance à la couleur déjà placée la plus proche était mesurée sur toutes les couleurs placées ; elle est maintenant cherchée dans un index par niveau de luminosité et par teinte (`src/nearest.ts`), qui renvoie la même distance. Le calcul de la chroma maximale dans le gamut (`maxChroma`, 11 appels par couleur) ne crée plus de tableaux et cube par multiplication, ≈ 9 × plus rapide. **Les palettes sont identiques à la 0.4.0, quelle que soit leur taille** : 63 palettes de 1 à 20 couleurs (`vif`, `pastel`, `sepia` × température × gamut, et avec `baseColor`) et 3 palettes de 3 000 couleurs sont vérifiées par `test/categorical-large.test.ts` ; 426 palettes de 300 couleurs, 6 de 4 000 et 6 millions de valeurs de `maxChroma` (sRGB, P3) ont été comparées pendant le développement.
+- `categorical()` garde en cache les grandes palettes (256 couleurs ou plus, les 4 derniers jeux d'options) : redemander la même palette, ou ses premières couleurs, ne coûte plus rien. Les tableaux renvoyés restent indépendants.
+
+Durée de `categorical(n, preset)` en millisecondes (médiane, Node 22, Apple M4 Max, `pnpm bench:categorical`) :
+
+| n | 20 | 100 | 500 | 1 000 | 2 000 | 10 000 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `vif` 0.4.0 | 0.4 | 3.3 | 41 | 143 | 534 | 13 101 |
+| `vif` | 0.1 | 0.7 | 2.8 | 4.9 | 9.2 | 46 |
+| `pastel` 0.4.0 | 0.4 | 3.2 | 40 | 141 | 529 | 12 870 |
+| `pastel` | 0.05 | 0.5 | 2.2 | 4.5 | 8.8 | 44 |
+| `sepia` 0.4.0 | 0.4 | 3.0 | 36 | 125 | 466 | 11 347 |
+| `sepia` | 0.1 | 0.5 | 2.0 | 4.0 | 8.6 | 42 |
+| `vif`, `baseColor`, `"p3"` 0.4.0 | 0.4 | 3.3 | 40 | 141 | 526 | 12 678 |
+| `vif`, `baseColor`, `"p3"` | 0.1 | 0.7 | 2.6 | 4.9 | 9.4 | 47 |
+| `vif`, `"cmyk-coated"` 0.4.0 | 0.4 | 3.2 | 38 | 132 | 491 | 11 773 |
+| `vif`, `"cmyk-coated"` | 0.1 | 0.5 | 2.2 | 4.3 | 8.6 | 43 |
+
+Dans Chrome, un premier appel avec 9 178 couleurs (`vif`) prend 40 ms (≈ 7 s mesurées dans Khartis avec la 0.4.0), un second appel identique moins de 0,1 ms. `resolvePalette(…, { format: "webgl" })` est linéaire : ≈ 2 µs par couleur (19 ms pour 10 000), inchangé.
+
+### Added
+
+- `scripts/bench-categorical.ts` (`pnpm bench:categorical`) : durée de `categorical()` de 20 à 10 000 couleurs pour les préréglages ; `--src <dossier>` mesure une autre copie de `src/` (une version publiée via `git worktree add`).
+
 ## [0.4.0] - 2026-11-23
 
 ### Added

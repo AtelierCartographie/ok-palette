@@ -25,6 +25,7 @@
     "diagnose:categorical": "node scripts/diagnose-categorical.ts",
     "diagnose:ramps": "node scripts/diagnose-ramps.ts",
     "diagnose:cmyk": "node scripts/diagnose-cmyk.ts",
+    "bench:categorical": "node --import ./scripts/register-ts.ts scripts/bench-categorical.ts",
     "build:cmyk-gamuts": "node scripts/build-cmyk-gamuts.ts",
     "build:cmyk-luts": "node scripts/build-cmyk-luts.ts",
     "release:patch": "npm version patch && git push && git push --tags",
