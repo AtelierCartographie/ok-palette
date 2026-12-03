@@ -151,11 +151,39 @@ export function isOklchInGamut(
  */
 export function maxChroma(l: number, h: number, gamut: RgbGamut = "srgb"): number {
   if (l <= 0 || l >= 1) return 0;
+  // Hot path of `categorical` (11 calls per color): `isOklchInGamut(l, mid, h,
+  // gamut, 0)` inlined, without allocation. Cubes are multiplied rather than
+  // raised with `** 3` (3× faster): a channel can then differ by one ulp,
+  // which never changed the result on 6 million (l, h) pairs, sRGB and P3.
+  const rad = (h * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const p3 = gamut === "p3";
   let lo = 0;
   let hi = 0.5;
   for (let i = 0; i < 16; i++) {
     const mid = (lo + hi) / 2;
-    if (isOklchInGamut(l, mid, h, gamut, 0)) lo = mid;
+    const a = mid * cos;
+    const b = mid * sin;
+    const l_ = l + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = l - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = l - 0.0894841775 * a - 1.291485548 * b;
+    const lc = l_ * l_ * l_;
+    const mc = m_ * m_ * m_;
+    const sc = s_ * s_ * s_;
+    let r = 4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc;
+    let g = -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc;
+    let bl = -0.0041960863 * lc - 0.7034186147 * mc + 1.707614701 * sc;
+    if (p3) {
+      const r3 = 0.8224621209 * r + 0.177537994 * g;
+      const g3 = 0.0331941989 * r + 0.9668058011 * g;
+      bl = 0.0170826307 * r + 0.0723974407 * g + 0.9105199286 * bl;
+      r = r3;
+      g = g3;
+    }
+    // Two tests instead of six: their outcomes are unpredictable, so every
+    // branch is costly (NaN fails both, as in `isLinearRgbInGamut`)
+    if (Math.min(r, g, bl) >= 0 && Math.max(r, g, bl) <= 1) lo = mid;
     else hi = mid;
   }
   return lo;

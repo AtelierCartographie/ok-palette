@@ -291,7 +291,17 @@ A color that cannot be read (unknown syntax outside a browser) is ignored.
 - **Gamut** — chroma is capped to the maximum reachable in the target gamut (sRGB by default, Display P3, or sRGB ∩ CMYK for print) for that lightness and hue. The browser never has to clip the colors, so the lightness and chroma displayed are the ones computed.
 - **Stability** — each color only depends on the previous ones: adding a class never changes the colors already generated.
 
-The computation is deterministic and fast (≈ 0.3 ms for 16 colors in Node).
+The computation is deterministic and fast; see [Performance](#performance).
+
+#### Performance
+
+The cost grows linearly with the number of colors: ≈ 0.1 ms for 20 colors, 5 ms for 1 000, 45 ms for 10 000 (Node 22, Apple M4 Max; 40 ms for a first call with 9 178 colors in Chrome). Up to 0.4.0, every candidate level was measured against every color already placed: the cost was quadratic (0.5 s for 2 000 colors, 13 s for 10 000). The nearest placed color is now searched in an index by lightness level and hue, which returns the same distance: palettes are unchanged, whatever their size.
+
+Large palettes (256 colors or more) are kept in a small cache (the last 4 sets of options): asking again for the same palette, or for its first colors, costs nothing.
+
+`pnpm bench:categorical` prints the timings (median of several runs) for the presets from 20 to 10 000 colors; `--src <dir>` measures another copy of `src/`, e.g. a release checked out with `git worktree add`. See [`scripts/bench-categorical.ts`](scripts/bench-categorical.ts).
+
+`resolvePalette` is linear too: ≈ 2 µs per color in Chrome with `format: "webgl"` (19 ms for 10 000 colors).
 
 #### Limits
 
@@ -398,6 +408,9 @@ pnpm test
 # Measure palettes (gamut, minimal ΔE OK)
 pnpm diagnose:categorical
 pnpm diagnose:ramps
+
+# Time categorical() from 20 to 10 000 colors
+pnpm bench:categorical
 
 # Measure palettes printed in CMYK (ICC round trip with jsColorEngine)
 pnpm diagnose:cmyk
