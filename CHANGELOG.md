@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-03
+
 ### Changed
 
 - **`categorical()` — grandes palettes** : le coût devient linéaire en nombre de couleurs (il était quadratique). Pour chaque niveau de luminosité candidat, la distance à la couleur déjà placée la plus proche était mesurée sur toutes les couleurs placées ; elle est maintenant cherchée dans un index par niveau de luminosité et par teinte (`src/nearest.ts`), qui renvoie la même distance. Le calcul de la chroma maximale dans le gamut (`maxChroma`, 11 appels par couleur) ne crée plus de tableaux et cube par multiplication, ≈ 9 × plus rapide. **Les palettes sont identiques à la 0.4.0, quelle que soit leur taille** : 63 palettes de 1 à 20 couleurs (`vif`, `pastel`, `sepia` × température × gamut, et avec `baseColor`) et 3 palettes de 3 000 couleurs sont vérifiées par `test/categorical-large.test.ts` ; 426 palettes de 300 couleurs, 6 de 4 000 et 6 millions de valeurs de `maxChroma` (sRGB, P3) ont été comparées pendant le développement.
